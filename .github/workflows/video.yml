@@ -1,0 +1,39 @@
+name: Haber videolari
+
+on:
+  repository_dispatch:
+    types: [gorsel_hazir]        # Apps Script fotoğrafları çekince tetikler
+  workflow_dispatch:             # elle: Actions → Haber videolari → Run workflow
+  schedule:                      # yedek (UTC): 09:45, 13:45, 19:45 TR
+    - cron: "45 6 * * *"
+    - cron: "45 10 * * *"
+    - cron: "45 16 * * *"
+
+concurrency:
+  group: haber-video
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ffmpeg ve yazı tipi
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+      - run: pip install -r requirements.txt
+      - name: Videoları üret ve Drive'a yükle
+        env:
+          GORSEL_URL: ${{ secrets.GORSEL_URL }}
+          GORSEL_TOKEN: ${{ secrets.GORSEL_TOKEN }}
+        run: python render.py --cikti cikti
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cikti
+          path: cikti
+          retention-days: 3
+          if-no-files-found: ignore
