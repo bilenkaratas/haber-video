@@ -375,7 +375,8 @@ function haberSatirlari_() {
       cikti.push({ sekme: s.getName(), link: link,
         baslik: kol.baslik >= 0 ? String(v[i][kol.baslik]) : '',
         ozet: kol.ozet >= 0 ? String(v[i][kol.ozet]) : '',
-        kaynak: kol.kaynak >= 0 ? String(v[i][kol.kaynak]) : alan_(link) });
+        kaynak: kol.kaynak >= 0 ? String(v[i][kol.kaynak]) : alan_(link),
+        tum: v[i].filter(function (h) { return !/^https?:\/\//.test(String(h)); }).join(' ').slice(0, 3000) });   // başlık satırı yoksa yedek
     }
   });
   return cikti;
@@ -403,7 +404,7 @@ function linkEsle_(satirlar, anahtar, baslik) {
   var puanli = [];
   satirlar.forEach(function (s) {
     if (atlanacakMi_(s.link)) return;
-    var b = norm_(s.baslik), o = norm_(s.ozet), p = 0;
+    var b = norm_(s.baslik), o = norm_((s.ozet || '') + ' ' + (s.baslik || s.ozet ? '' : (s.tum || ''))), p = 0;
     ak.forEach(function (a) { if (b.indexOf(a) >= 0) p += 1.5; else if (o.indexOf(a) >= 0) p += 1; });
     if (p >= esik) puanli.push({ link: s.link, kaynak: s.kaynak || alan_(s.link), puan: p, sekme: s.sekme });
   });
@@ -930,4 +931,25 @@ function hookSloganUret_(h) {
     if (j.hook && j.slogan) return { hook: String(j.hook).slice(0, 70), slogan: String(j.slogan).slice(0, 60) };
   } catch (e) {}
   return { hook: hookYedek_(h), slogan: 'Birlikte durursak kazanırız.' };
+}
+
+
+/** Teşhis (yalnız okur): Seçim durumları + son Log satırları */
+function durumOzeti() {
+  var v = secimSayfasi_().getDataRange().getValues(), say = {};
+  v.slice(1).forEach(function (r) { var k = r[K['Tarih']] + ' · ' + r[K['Durum']]; say[k] = (say[k] || 0) + 1; });
+  console.log('Seçim satırları: ' + (v.length - 1) + ' · ' + JSON.stringify(say));
+  v.slice(-4).forEach(function (r) { console.log('SATIR: ' + [r[K['Tarih']], r[K['Bülten']], r[K['Başlık']], r[K['Durum']], r[K['Not']]].join(' | ').slice(0, 300)); });
+  var lg = tablo_().getSheetByName(SAYFA_LOG).getDataRange().getValues();
+  lg.slice(-15).forEach(function (r) { console.log('LOG: ' + r[0] + ' | ' + r[1] + ' | ' + String(r[2]).slice(0, 250)); });
+  var p = PropertiesService.getScriptProperties();
+  console.log('DEEPSEEK anahtarı: ' + (llmAnahtari_('DEEPSEEK') ? 'var' : 'YOK') + ' · OPENROUTER: ' + (llmAnahtari_('OPENROUTER') ? 'var' : 'yok') + ' · GITHUB_TOKEN: ' + (p.getProperty('GITHUB_TOKEN') ? 'var' : 'YOK'));
+}
+
+/** Bugünün 'GÖRSEL BULUNAMADI' satırlarını SEÇİLDİ yapıp fotoğrafları yeniden çeker. */
+function bugunuYenidenDene() {
+  var sh = secimSayfasi_(), v = sh.getDataRange().getValues(), g = bugun_(), n = 0;
+  for (var i = 1; i < v.length; i++) if (String(v[i][K['Tarih']]) === g && v[i][K['Durum']] === D_GORSEL_YOK) { sh.getRange(i + 1, K['Durum'] + 1).setValue(D_SECILDI); n++; }
+  SpreadsheetApp.flush(); log_('yeniden', n + ' satır SEÇİLDİ yapıldı');
+  gorselleriCek();
 }
