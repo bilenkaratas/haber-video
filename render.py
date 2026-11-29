@@ -256,6 +256,16 @@ def sureler(parcalar, maks, sabit=None):
 
 # ------------------------------------------------------------------ video
 def video_yap(fotolar, katmanlar, ds, cikti, gecici):
+    """ffmpeg runner'da ara sıra çöküyor (SIGSEGV): önce yakınlaşmalı, olmazsa bir kez daha,
+    yine olmazsa yakınlaşmasız (daha hafif) dene."""
+    for deneme, zoom in ((1, True), (2, True), (3, False)):
+        try:
+            return _video_yap(fotolar, katmanlar, ds, cikti, gecici, zoom)
+        except subprocess.CalledProcessError as e:
+            print(f"  ffmpeg denemesi {deneme} başarısız ({e.returncode}); yeniden deneniyor")
+    raise RuntimeError("ffmpeg 3 denemede de başarısız")
+
+def _video_yap(fotolar, katmanlar, ds, cikti, gecici, zoom=True):
     n = len(fotolar)
     girdiler, filtre = [], []
     for i in range(n):
@@ -266,9 +276,10 @@ def video_yap(fotolar, katmanlar, ds, cikti, gecici):
         girdiler += ["-loop", "1", "-framerate", str(FPS), "-t", f"{t:.3f}", "-i", fp,
                      "-loop", "1", "-framerate", str(FPS), "-t", f"{t:.3f}", "-i", kp]
         z = f"(1+{YAKINLASMA}*t/{ds[i]:.3f})" if i % 2 == 0 else f"(1+{YAKINLASMA}*(1-t/{ds[i]:.3f}))"
+        olcek = (f"scale=w='2*trunc({W}*{z}/2)':h=-2:eval=frame:flags=bicubic,crop={W}:{H}," if zoom
+                 else f"scale={W}:{H},")
         filtre.append(
-            f"[{2*i}:v]scale=w='2*trunc({W}*{z}/2)':h=-2:eval=frame:flags=bicubic,"
-            f"crop={W}:{H},setsar=1[p{i}];"
+            f"[{2*i}:v]{olcek}setsar=1[p{i}];"
             f"[p{i}][{2*i+1}:v]overlay=0:0:format=auto,fps={FPS},format=yuv420p,settb=AVTB[v{i}]")
     son = "v0"
     ofs = 0.0
@@ -288,7 +299,7 @@ def video_yap(fotolar, katmanlar, ds, cikti, gecici):
         girdiler += ["-f", "lavfi", "-t", f"{toplam:.3f}", "-i", "anullsrc=r=44100:cl=stereo"]
         filtre.append(f"[{ai}:a]anull[a]")
     kmt = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *girdiler,
-           "-filter_complex", ";".join(filtre), "-map", f"[{son}]", "-map", "[a]",
+           "-threads", "2", "-filter_complex_threads", "1", "-filter_complex", ";".join(filtre), "-map", f"[{son}]", "-map", "[a]",
            "-t", f"{toplam:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
            "-maxrate", "4M", "-bufsize", "8M", "-pix_fmt", "yuv420p", "-r", str(FPS),
            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", cikti]
