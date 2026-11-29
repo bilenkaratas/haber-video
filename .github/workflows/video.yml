@@ -16,7 +16,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,10 +30,3 @@ jobs:
           GORSEL_URL: ${{ secrets.GORSEL_URL }}
           GORSEL_TOKEN: ${{ secrets.GORSEL_TOKEN }}
         run: python render.py --cikti cikti
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: cikti
-          path: cikti
-          retention-days: 3
-          if-no-files-found: ignore

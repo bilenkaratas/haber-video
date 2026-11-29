@@ -57,3 +57,10 @@ Görev Zamanlayıcı'ya 09:45 için eklenebilir. Bilgisayar kapalıysa çalışm
 - Haber fotoğrafları çoğunlukla ajans ya da gazete telifindedir. "Görsel: site" notu lisans yerine geçmez. Instagram'da herkese açık paylaşımda risk sende; kendi arşivin, AA/Wikimedia Commons gibi lisanslı kaynaklar daha güvenlidir.
 - Paywall'lı ya da bot engelli siteler (ft, bloomberg vb.) fotoğraf vermeyebilir. O zaman diğer kaynaklar denenir, hiçbiri yoksa Durum "GÖRSEL BULUNAMADI" olur ve video yapılmaz. İstersen Durum'u elle "GÖRSEL HAZIR" yap: o haber için koyu zemin üzerine yazılı video üretilir.
 - Silme kuralı: Bu proje hiçbir haber, özet, çıktı ya da arşiv dosyasını silmez. Yalnız kendi `_parcalar` geçici dosyalarını çöpe atar ve aynı adla yeniden yüklenen videonun eskisini çöpe taşır.
+
+## 29.11.2026 güncellemesi: kategori başına 3 haber + hook + slogan
+- `secimYap_` artık her bölüm/kategori senaryosundan ayrı ayrı `CONFIG_G.KATEGORI_BASINA` (3) haber seçer. 13 kategoride günde ~39 video olur. Süre dolarsa kalan bölümler için 1 dk sonra kendini yeniden kurar. Fotoğraf çekme ayrı yürütmede başlar (6 dk sınırı).
+- Model her haber için `hook` (ilk 3 sn, ≤55 karakter) ve `slogan` (kapanış, ≤45 karakter) üretir. Bunlar "Ekran metni" sütununda `HOOK: ...` ve `SLOGAN: ...` olarak durur, elle düzeltilebilir.
+- render.py video yapısı: sarı zeminli hook (3,2 sn) → başlık → 3-4 cümle → koyu kırmızı slogan kartı + "Telegram @gunluk_haber" (4,2 sn). Toplam 32–45 sn.
+- `denemeVideo()`: son fotoğraflı satırı kopyalayıp (kimlik `<gün>-90`) hook + slogan ekler ve GitHub'ı tetikler.
+- Depo herkese açık: Actions dakika sınırı yok. Videolar artık Actions "artifact" olarak saklanmaz, yalnız Drive'a yüklenir.

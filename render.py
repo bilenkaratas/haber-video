@@ -28,6 +28,18 @@ KOK = os.path.dirname(os.path.abspath(__file__))
 AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
          "Eylül", "Ekim", "Kasım", "Aralık"]
 VURGU = (214, 40, 40)
+SARI = (255, 212, 0)
+HOOK_SURE = 3.2      # açılış kancası (sn)
+SLOGAN_SURE = 4.2    # kapanış sloganı (sn)
+SLOGANLAR = [        # Apps Script slogan göndermezse kullanılır
+    "Birlikte durursak kazanırız.",
+    "Emek kazanacak, insanlık kazanacak.",
+    "Haberi bil, sesini yükselt.",
+    "Karanlık uzun sürmez; sabah bizim.",
+    "Yalnız değilsin. Biz çoğuz.",
+    "Bugün öğrendik, yarın değiştireceğiz.",
+]
+CTA = "Günün bülteni: Telegram @gunluk_haber"
 
 # ------------------------------------------------------------------ yazı tipi
 def _font_yolu(kalin):
@@ -105,8 +117,13 @@ def sar(metin, f, genislik, d):
         satirlar.append(s)
     return satirlar
 
-def katman(baslik, metin, sira, toplam, kaynak, tarih, marka, ilk):
-    """Saydam yazı katmanı (RGBA)."""
+def katman(baslik, metin, sira, toplam, kaynak, tarih, marka, tur, cta=CTA):
+    """Saydam yazı katmanı (RGBA). tur: hook | baslik | metin | slogan"""
+    if tur == "hook":
+        return hook_katmani(metin, sira, toplam, marka)
+    if tur == "slogan":
+        return slogan_katmani(metin, sira, toplam, marka, cta)
+    ilk = tur == "baslik"
     k = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(k)
     # alt karartma
@@ -116,13 +133,7 @@ def katman(baslik, metin, sira, toplam, kaynak, tarih, marka, ilk):
     # üst karartma
     for y in range(0, 330):
         d.line([(0, y), (W, y)], fill=(0, 0, 0, int(150 * (1 - y / 330))))
-    # ilerleme çubukları (hikâye tarzı)
-    bosluk, x0, x1, y0 = 10, 60, W - 60, 140
-    gen = (x1 - x0 - bosluk * (toplam - 1)) / toplam
-    for i in range(toplam):
-        xa = x0 + i * (gen + bosluk)
-        d.rounded_rectangle([xa, y0, xa + gen, y0 + 7], 4,
-                            fill=(255, 255, 255, 235 if i <= sira else 90))
+    ilerleme(d, sira, toplam)   # hikâye tarzı ilerleme çubukları
     # marka + tarih
     fm = font(34, True)
     mw = d.textlength(marka, font=fm)
@@ -161,16 +172,86 @@ def katman(baslik, metin, sira, toplam, kaynak, tarih, marka, ilk):
         d.text((90, 1690), "Görsel: " + kaynak, font=font(26), fill=(255, 255, 255, 170))
     return k
 
+
+def tr_buyuk(s):
+    return s.replace("i", "İ").replace("ı", "I").upper()
+
+def ilerleme(d, sira, toplam):
+    bosluk, x0, x1, y0 = 10, 60, W - 60, 140
+    gen = (x1 - x0 - bosluk * (toplam - 1)) / toplam
+    for i in range(toplam):
+        xa = x0 + i * (gen + bosluk)
+        d.rounded_rectangle([xa, y0, xa + gen, y0 + 7], 4,
+                            fill=(255, 255, 255, 235 if i <= sira else 90))
+
+def sigan_satirlar(d, metin, kalin, boy, en_kucuk, genislik, yukseklik, ara):
+    while True:
+        f = font(boy, kalin)
+        satirlar = sar(metin, f, genislik, d)
+        if len(satirlar) * boy * ara <= yukseklik or boy <= en_kucuk:
+            return f, boy, satirlar
+        boy -= 4
+
+def hook_katmani(metin, sira, toplam, marka):
+    """İlk 3 sn: ekranın ortasında sarı zeminli, büyük, vurucu soru/cümle."""
+    k = Image.new("RGBA", (W, H), (0, 0, 0, 105))
+    d = ImageDraw.Draw(k)
+    ilerleme(d, sira, toplam)
+    f, boy, satirlar = sigan_satirlar(d, tr_buyuk(metin) if len(metin) < 60 else metin,
+                                      True, 92, 54, W - 200, 760, 1.22)
+    yuk = len(satirlar) * boy * 1.22
+    y = 860 - yuk / 2
+    for s in satirlar:
+        g = d.textlength(s, font=f)
+        x = (W - g) / 2
+        d.rounded_rectangle([x - 26, y - 14, x + g + 26, y + boy * 1.08], 14, fill=SARI + (255,))
+        d.text((x, y), s, font=f, fill=(15, 15, 15))
+        y += boy * 1.22
+    fm = font(34, True)
+    mw = d.textlength(marka, font=fm)
+    d.rounded_rectangle([(W - mw) / 2 - 22, 1500, (W + mw) / 2 + 22, 1560], 10, fill=VURGU + (255,))
+    d.text((W / 2, 1530), marka, font=fm, fill="white", anchor="mm")
+    return k
+
+def slogan_katmani(metin, sira, toplam, marka, cta):
+    """Kapanış: koyu kırmızı perde, büyük slogan, marka ve çağrı."""
+    k = Image.new("RGBA", (W, H), (110, 8, 12, 205))
+    d = ImageDraw.Draw(k)
+    ilerleme(d, sira, toplam)
+    f, boy, satirlar = sigan_satirlar(d, metin, True, 96, 56, W - 180, 700, 1.2)
+    yuk = len(satirlar) * boy * 1.2
+    y = 820 - yuk / 2
+    for s in satirlar:
+        d.text((W / 2 + 3, y + 3), s, font=f, fill=(0, 0, 0, 150), anchor="mt")
+        d.text((W / 2, y), s, font=f, fill="white", anchor="mt")
+        y += boy * 1.2
+    d.rectangle([W / 2 - 90, y + 30, W / 2 + 90, y + 40], fill=SARI + (255,))
+    d.text((W / 2, y + 110), marka, font=font(46, True), fill=SARI + (255,), anchor="mm")
+    if cta:
+        d.text((W / 2, 1560), cta, font=font(34), fill=(255, 255, 255, 230), anchor="mm")
+    return k
+
 # ------------------------------------------------------------------ süre
-def sureler(parcalar, maks):
+def sureler(parcalar, maks, sabit=None):
+    """sabit: {indeks: saniye} — hook/slogan gibi süresi değişmeyen slaytlar."""
+    sabit = sabit or {}
     d = []
-    for p in parcalar:
+    for i, p in enumerate(parcalar):
+        if i in sabit:
+            d.append(sabit[i]); continue
         kelime = len(p.split())
-        d.append(min(9.0, max(3.8, 1.6 + kelime / 2.6)))
+        d.append(min(8.0, max(3.6, 1.5 + kelime / 2.7)))
     toplam = sum(d) - GECIS * (len(d) - 1)
+    alt = min(maks, float(os.environ.get("ALT_SANIYE", 32)))   # çok kısa kalmasın
+    if toplam < alt:
+        ek = (alt - toplam) / max(1, len(d) - len(sabit))
+        d = [x if i in sabit else min(9.0, x + ek) for i, x in enumerate(d)]
+        toplam = sum(d) - GECIS * (len(d) - 1)
     if toplam > maks:
-        f = (maks - 0.3 + GECIS * (len(d) - 1)) / sum(d)
-        d = [max(GECIS + 1.2, x * f) for x in d]
+        esnek = [x for i, x in enumerate(d) if i not in sabit]
+        hedef = maks - 0.3 + GECIS * (len(d) - 1) - sum(sabit.values())
+        f = hedef / sum(esnek) if esnek else 1
+        d = [x if i in sabit else max(GECIS + 1.2, x * f) for i, x in enumerate(d)]
     return d
 
 # ------------------------------------------------------------------ video
@@ -225,7 +306,19 @@ def haber_isle(is_, gorseller, klasor):
         tarih = tarih_s
     marka = is_.get("marka", "SINIFIN SESİ")
     baslik = is_["baslik"].strip()
-    parcalar = [baslik] + [e for e in is_.get("ekran", []) if e.strip()][:4]
+    hook, slogan, ekran = None, None, []
+    for e in is_.get("ekran", []):
+        e = e.strip()
+        if not e:
+            continue
+        if e.upper().startswith("HOOK:"):
+            hook = e[5:].strip()
+        elif e.upper().startswith("SLOGAN:"):
+            slogan = e[7:].strip()
+        else:
+            ekran.append(e)
+    hook = hook or is_.get("hook")
+    slogan = slogan or is_.get("slogan") or SLOGANLAR[sum(map(ord, str(is_.get("id", baslik)))) % len(SLOGANLAR)]
 
     kareler = []
     for i, (img, kaynak) in enumerate(gorseller):
@@ -235,19 +328,28 @@ def haber_isle(is_, gorseller, klasor):
     if not kareler:
         kareler = [(yazisiz_zemin(), "")]
 
-    # slayt sayısı: metin parçaları; fotoğraf fazlaysa kalan fotoğraflar başlıkla gösterilir
-    n = max(len(parcalar), min(len(kareler), 6))
-    metinler = parcalar[1:] or [baslik]
+    # slaytlar: [hook] + başlık + 2-4 cümle (+ fazla fotoğraf için tekrar) + slogan
+    orta = [baslik] + ekran[:4]
+    turler = ["baslik"] + ["metin"] * (len(orta) - 1)
+    metinler = ekran[:4] or [baslik]
     k = 0
-    while len(parcalar) < n:              # fazla fotoğraf: cümleler sırayla tekrar
-        parcalar.append(metinler[k % len(metinler)])
-        k += 1
-    ds = sureler(parcalar, float(is_.get("maks_saniye", 45)))
+    while len(orta) < min(len(kareler), 5):       # fazla fotoğraf: cümleler sırayla tekrar
+        orta.append(metinler[k % len(metinler)]); turler.append("metin"); k += 1
+    parcalar, tur = [], []
+    if hook:
+        parcalar.append(hook); tur.append("hook")
+    parcalar += orta; tur += turler
+    parcalar.append(slogan); tur.append("slogan")
+    n = len(parcalar)
+    sabit = {i: (HOOK_SURE if t == "hook" else SLOGAN_SURE) for i, t in enumerate(tur) if t in ("hook", "slogan")}
+    ds = sureler(parcalar, float(is_.get("maks_saniye", 45)), sabit)
     fotolar, katmanlar = [], []
     for i in range(n):
         kare, kaynak = kareler[i % len(kareler)]
         fotolar.append(kare)
-        katmanlar.append(katman(baslik, parcalar[i], i, n, kaynak, tarih, marka, ilk=(i == 0)))
+        katmanlar.append(katman(baslik, parcalar[i], i, n, kaynak if tur[i] in ("baslik", "metin") else "",
+                                tarih, marka, tur[i], is_.get("cta", CTA)))
+    # Reels kapağı: hook varsa hook karesi, yoksa başlık karesi
     kapak = Image.alpha_composite(fotolar[0].convert("RGBA"), katmanlar[0]).convert("RGB")
     kapak.save(os.path.join(klasor, "kapak.jpg"), quality=90)
 

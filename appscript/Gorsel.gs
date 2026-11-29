@@ -22,7 +22,7 @@
 var CONFIG_G = {
   // news tablosunun kimliği (URL'deki /d/<KIMLIK>/edit)
   // Seçim/Log tablosu. Proje tabloya bağlıysa boş kalabilir (bağlı tablo kullanılır).
-  GORSEL_TABLO_ID: '1ffzEUFUPA4_rnu_fNHQi9Zwu_tu8SFXcgEOXV9jY14s',
+  GORSEL_TABLO_ID: '',               // canlı projede dolu
   NEWS_TABLO_ID: '',
   NEWS_TABLO_ADI: 'news',          // kimlik boşsa bu adla aranır
   // Bülten senaryo Google Doc'larının üretildiği klasör(ler). Boşsa arşiv klasörü
@@ -32,7 +32,8 @@ var CONFIG_G = {
   ARSIV_KLASOR_ID: '1Pd2wZVWLz7JdZ108wmuFZXj1KPl8wzuV',
   KOK_KLASOR_ADI: 'gorsel',
 
-  HABER_SAYISI: 6,          // bülten başına seçilecek haber
+  HABER_SAYISI: 6,          // (eski, artık kullanılmıyor)
+  KATEGORI_BASINA: 3,       // her bölüm/kategori senaryosundan video yapılacak haber          // bülten başına seçilecek haber
   HABER_BASINA_LINK: 6,     // fotoğraf için denenecek en çok link
   HABER_BASINA_GORSEL: 4,   // haber başına en çok fotoğraf
   MIN_GENISLIK: 500,        // bundan küçük fotoğraflar alınmaz (px)
@@ -58,7 +59,7 @@ var CONFIG_G = {
   DEEPSEEK_MODEL: 'deepseek-chat',
   OPENROUTER_MODEL: '',            // örn. 'deepseek/deepseek-chat-v3-0324:free' (yedek)
 
-  GITHUB_REPO: '',                 // örn. 'bilenkaratas/haber-video'
+  GITHUB_REPO: 'bilenkaratas/haber-video',                 // örn. 'bilenkaratas/haber-video'
   MARKA: 'SINIFIN SESİ',
   TZ: 'Europe/Istanbul'
 };
@@ -130,7 +131,7 @@ function gorselGunluk() {
     if (saat < CONFIG_G.BEKLEME_SON_SAAT) tekrarKur_(20);
     return;
   }
-  if (n > 0 && !CONFIG_G.ONAY_BEKLE) gorselleriCek();
+  if (n > 0 && !CONFIG_G.ONAY_BEKLE) tekrarKur_(1, 'gorselleriCek');   // ayrı yürütme: 6 dk sınırı
 }
 
 function gorselTekrar() { temizleTetikleyici_('gorselTekrar'); gorselGunluk(); }
@@ -141,8 +142,11 @@ function secimYap() {
   try { tablo_().toast(m, 'Görsel Video', 8); } catch (e) {}
 }
 
-/** @return {number} seçilen haber sayısı, senaryo yoksa -1 */
+/** @return {number} seçilen haber sayısı, senaryo yoksa -1
+ *  Her bölüm/kategori senaryosundan CONFIG_G.KATEGORI_BASINA (3) haber seçer.
+ *  Süre dolarsa kalan bölümler için 1 dk sonra kendini yeniden kurar. */
 function secimYap_() {
+  var basla = Date.now();
   var docs = bugununSenaryolari_();
   var p = PropertiesService.getScriptProperties();
   var gun = bugun_();
@@ -150,34 +154,43 @@ function secimYap_() {
   var yeni = docs.filter(function (d) { return islenen.indexOf(d.id) < 0; });
   if (!yeni.length) { log_('secim', 'Yeni senaryo yok (' + docs.length + ' belge daha önce işlenmiş).'); return -1; }
 
-  var metin = yeni.map(function (d) { return '### ' + d.ad + '\n' + d.metin; }).join('\n\n');
-  var bultenAdi = yeni.length === 1 ? yeni[0].ad : (saatEtiketi_() + ' bülteni (' + yeni.length + ' bölüm)');
-  var oncekiBasliklar = bugununSecimleri_().map(function (r) { return r[K['Başlık']]; });
-
-  var haberler = haberSecLLM_(metin, oncekiBasliklar);
-  if (!haberler || !haberler.length) haberler = haberSecYedek_(yeni);
-  haberler = haberler.slice(0, CONFIG_G.HABER_SAYISI);
-
+  var adet = CONFIG_G.KATEGORI_BASINA || 3;
   var sh = secimSayfasi_();
-  var mevcut = bugununSecimleri_().length;
-  var satirlar = haberler.map(function (h, i) {
-    var r = new Array(BASLIKLAR.length).join('.').split('.').map(function () { return ''; });
-    r[K['Tarih']] = gun; r[K['Sıra']] = mevcut + i + 1; r[K['Bülten']] = bultenAdi;
-    r[K['Başlık']] = h.baslik; r[K['Ekran metni']] = (h.ekran || []).join(' | ');
-    r[K['Anahtar kelimeler']] = (h.anahtar || []).join(', ');
-    r[K['Seç']] = true; r[K['Durum']] = D_SECILDI;
-    r[K['Kimlik']] = gun + '-' + ('0' + (mevcut + i + 1)).slice(-2);
-    return r;
-  });
-  if (satirlar.length) {
-    var bas = sh.getLastRow() + 1;
-    sh.getRange(bas, 1, satirlar.length, BASLIKLAR.length).setValues(satirlar);
-    sh.getRange(bas, K['Seç'] + 1, satirlar.length, 1).insertCheckboxes();
-    sh.getRange(bas, K['Seç'] + 1, satirlar.length, 1).setValue(true);
+  var toplam = 0, biten = [];
+  for (var di = 0; di < yeni.length; di++) {
+    if (Date.now() - basla > 4 * 60 * 1000) { tekrarKur_(1, 'gorselTekrar'); log_('secim', 'Süre doldu, kalan ' + (yeni.length - di) + ' bölüm 1 dk sonra.'); break; }
+    var d = yeni[di];
+    var oncekiBasliklar = bugununSecimleri_().map(function (r) { return r[K['Başlık']]; });
+    var haberler = haberSecLLM_('### ' + d.ad + '\n' + d.metin, oncekiBasliklar, adet);
+    if (!haberler || !haberler.length) haberler = haberSecYedek_([d], adet);
+    haberler = haberler.slice(0, adet);
+    var mevcut = bugununSecimleri_().length;
+    var satirlar = haberler.map(function (h, i) {
+      var r = new Array(BASLIKLAR.length).join('.').split('.').map(function () { return ''; });
+      var ekran = (h.ekran || []).slice(0, 4);
+      var hook = h.hook || hookYedek_(h);
+      if (hook) ekran.unshift('HOOK: ' + hook);
+      if (h.slogan) ekran.push('SLOGAN: ' + h.slogan);
+      r[K['Tarih']] = gun; r[K['Sıra']] = mevcut + i + 1; r[K['Bülten']] = d.ad;
+      r[K['Başlık']] = h.baslik; r[K['Ekran metni']] = ekran.join(' | ');
+      r[K['Anahtar kelimeler']] = (h.anahtar || []).join(', ');
+      r[K['Seç']] = true; r[K['Durum']] = D_SECILDI;
+      r[K['Kimlik']] = gun + '-' + ('0' + (mevcut + i + 1)).slice(-2);
+      return r;
+    });
+    if (satirlar.length) {
+      var bas = sh.getLastRow() + 1;
+      sh.getRange(bas, 1, satirlar.length, BASLIKLAR.length).setValues(satirlar);
+      sh.getRange(bas, K['Seç'] + 1, satirlar.length, 1).insertCheckboxes();
+      sh.getRange(bas, K['Seç'] + 1, satirlar.length, 1).setValue(true);
+      SpreadsheetApp.flush();
+    }
+    toplam += satirlar.length; biten.push(d.id);
+    islenen.push(d.id);
+    p.setProperty('ISLENEN_' + gun, JSON.stringify(islenen));
+    log_('secim', d.ad + ': ' + satirlar.length + ' haber seçildi.');
   }
-  p.setProperty('ISLENEN_' + gun, JSON.stringify(islenen.concat(yeni.map(function (d) { return d.id; }))));
-  log_('secim', satirlar.length + ' haber seçildi: ' + yeni.map(function (d) { return d.ad; }).join(', '));
-  return satirlar.length;
+  return toplam;
 }
 
 /* ====================== SENARYOLARI BULMA ====================== */
@@ -224,23 +237,28 @@ function bugununSenaryolari_(gunGeri) {
 
 /* ========================= HABER SEÇİMİ (LLM) ========================= */
 
-function haberSecLLM_(metin, oncekiBasliklar) {
+function haberSecLLM_(metin, oncekiBasliklar, adet) {
+  adet = adet || CONFIG_G.KATEGORI_BASINA || 3;
   var sistem = 'Sen Sınıfın Sesi haber bülteninin görsel editörüsün. Yalnız verilen bülten senaryosunda ' +
     'GERÇEKTEN anlatılan haberlerden seçim yaparsın, bilgi uydurmazsın. Yalnız JSON döndürürsün.';
   var istem = [
-    'Aşağıdaki bülten senaryosundan dikey (9:16) kısa video yapılacak en önemli ' + CONFIG_G.HABER_SAYISI + ' haberi seç.',
+    'Aşağıdaki bülten bölümünden (tek kategori) dikey (9:16) kısa video yapılacak en önemli ' + adet + ' haberi seç.',
     'Kurallar:',
-    '- Farklı bölümlerden/ülkelerden dengeli seç; Türkiye ve emek gündemi önceliklidir.',
+    '- Bu bölümde anlatılan en önemli ' + adet + ' haber; bölümde daha az haber varsa olan kadar.',
     '- Trafik kazası, magazin, hava durumu ve maç sonucu seçme. Şiir, hikâye, açılış ve kapanış seçilmez.',
     '- İş cinayetlerinde ölenlerin adını ekrana yazma; olayı ve sorumluluğu anlat.',
+    '- "hook": videonun ilk 3 saniyesi. En çok 55 karakter. İzleyeni durduracak vurucu bir cümle ya da soru;',
+    '  rakam, çarpıcı karşıtlık ya da somut ayrıntı kullan. Yalnız senaryodaki bilgiye dayan, abartma, tık tuzağı yapma.',
     '- "baslik": en çok 70 karakter, Türkçe, haber dili.',
-    '- "ekran": 2-4 kısa cümle (her biri en çok 110 karakter), yalnız senaryodaki bilgiler.',
+    '- "ekran": 3-4 kısa cümle (her biri en çok 110 karakter), yalnız senaryodaki bilgiler; son cümle "neden önemli".',
+    '- "slogan": en çok 45 karakter, enerjik ve umutlu kapanış; emek, dayanışma, insanlığın kazanacağı duygusu.',
+    '  Her haber için farklı olsun; haberle bağlantılı olsun; parti adı, hakaret, şiddet çağrısı yok.',
     '- "anahtar": haberin kaynak satırlarında geçecek 4-8 ayırt edici kelime: özel adlar (kişi, kurum, yer, şirket) ' +
       'öncelikli; yabancı haberse adın özgün yazımını ve İngilizcesini de ekle (ör. "Sofia", "София").',
     '- "onem": 1-10.',
-    oncekiBasliklar.length ? '- Bugün zaten seçilmiş şu haberleri yeni gelişme yoksa tekrar seçme: ' + oncekiBasliklar.join(' / ') : '',
-    'Biçim: {"haberler":[{"bolum":"...","baslik":"...","ekran":["..."],"anahtar":["..."],"onem":8}]}',
-    '', 'SENARYO:', metin.slice(0, 90000)
+    oncekiBasliklar && oncekiBasliklar.length ? '- Bugün zaten seçilmiş şu haberleri yeni gelişme yoksa tekrar seçme: ' + oncekiBasliklar.slice(-60).join(' / ') : '',
+    'Biçim: {"haberler":[{"bolum":"...","hook":"...","baslik":"...","ekran":["..."],"slogan":"...","anahtar":["..."],"onem":8}]}',
+    '', 'SENARYO:', metin.slice(0, 60000)
   ].join('\n');
   var cevap = llm_(sistem, istem);
   if (!cevap) return null;
@@ -253,21 +271,30 @@ function haberSecLLM_(metin, oncekiBasliklar) {
 }
 
 /** Model yoksa: en uzun paragraflar + büyük harfli kelimeler */
-function haberSecYedek_(docs) {
+function haberSecYedek_(docs, adet) {
+  adet = adet || CONFIG_G.KATEGORI_BASINA || 3;
   var paragraflar = [];
   docs.forEach(function (d) {
     d.metin.split(/\n{1,}/).forEach(function (p) {
       p = p.replace(/^[^:]{1,25}:\s*/, '').trim();   // "Deniz:" etiketleri
-      if (p.length > 250 && !/(şiir|hikâye|hikaye|günaydın|iyi akşamlar|iyi günler)/i.test(p.slice(0, 120))) paragraflar.push(p);
+      if (p.length > 250 && !/(şiir|hikâye|hikaye|günaydın|iyi akşamlar|iyi günler|dize|yazar)/i.test(p.slice(0, 160))) paragraflar.push(p);
     });
   });
   paragraflar.sort(function (a, b) { return b.length - a.length; });
-  return paragraflar.slice(0, CONFIG_G.HABER_SAYISI).map(function (p) {
+  return paragraflar.slice(0, adet).map(function (p) {
     var cumleler = p.split(/(?<=[.!?])\s+/).filter(function (c) { return c.length > 20; });
     var ozel = (p.match(/\b[A-ZÇĞİÖŞÜ][a-zçğıöşüâîû]{2,}(?:\s+[A-ZÇĞİÖŞÜ][a-zçğıöşüâîû]{2,})?/g) || [])
       .filter(function (w, i, a) { return a.indexOf(w) === i; }).slice(0, 8);
-    return { baslik: cumleler[0].slice(0, 70), ekran: cumleler.slice(0, 3).map(function (c) { return c.slice(0, 110); }), anahtar: ozel, onem: 5 };
+    return { baslik: cumleler[0].slice(0, 70), ekran: cumleler.slice(1, 4).map(function (c) { return c.slice(0, 110); }), anahtar: ozel, onem: 5 };
   });
+}
+
+/** Model hook vermezse: başlıktaki rakam ya da kısa çarpıcı kalıp */
+function hookYedek_(h) {
+  var b = String(h.baslik || '');
+  var sayi = b.match(/\d[\d.,]*\s*\S+/);
+  if (sayi) return sayi[0] + '. Bunu bilmelisiniz.';
+  return b.length <= 55 ? b + '?' : 'Bu haberi kaçırmayın.';
 }
 
 function llmAnahtari_(tur) {
@@ -847,4 +874,60 @@ function saBaslik_(b) {
   var bulten = { sabah: 'Sabah tam bülteni', ogle: 'Öğle Türkiye bülteni', aksam: 'Akşam Türkiye bülteni', diger: 'Bülten' }[p.bulten];
   var kat = adlar[p.kategori] || p.kategori;
   return '════════ ' + p.tarih + ' · ' + bulten + (p.no ? ' · ' + ('0' + p.no).slice(-2) : '') + ' · ' + kat + ' ════════';
+}
+
+
+/* ===================== DENEME VİDEOSU (hook + slogan) ===================== */
+// Bugünün (yoksa son) GÖRSEL HAZIR / VİDEO HAZIR satırlarından birini kopyalar,
+// hook + slogan ekler, "GÖRSEL HAZIR" yapar ve GitHub'ı tetikler.
+// Kimlik: <gün>-90; video Drive'da gorsel/<gün>/90_.../ klasörüne düşer.
+function denemeVideo() {
+  var sh = secimSayfasi_();
+  var v = sh.getDataRange().getValues();
+  var kaynak = -1;
+  for (var i = v.length - 1; i >= 1; i--) {
+    if ((v[i][K['Durum']] === D_GORSEL || v[i][K['Durum']] === D_VIDEO) && String(v[i][K['Görseller']]).trim()) { kaynak = i; break; }
+  }
+  if (kaynak < 0) { log_('deneme', 'Fotoğraflı satır yok; önce "Fotoğrafları çek" çalışmalı.'); return 'fotoğraflı satır yok'; }
+  var r = v[kaynak].slice();
+  var ekran = String(r[K['Ekran metni']]).split('|').map(function (s) { return s.trim(); })
+    .filter(function (s) { return s && !/^(HOOK|SLOGAN):/i.test(s); });
+  var h = { baslik: r[K['Başlık']], ekran: ekran };
+  var hs = hookSloganUret_(h);
+  ekran.unshift('HOOK: ' + hs.hook);
+  ekran.push('SLOGAN: ' + hs.slogan);
+  var gun = String(r[K['Tarih']]);
+  r[K['Kimlik']] = gun + '-90';
+  r[K['Sıra']] = 90;
+  r[K['Bülten']] = 'DENEME · ' + r[K['Bülten']];
+  r[K['Ekran metni']] = ekran.join(' | ');
+  r[K['Durum']] = D_GORSEL; r[K['Video']] = ''; r[K['9:16 kareler']] = ''; r[K['Not']] = 'deneme (kaynak satır ' + (kaynak + 1) + ')';
+  // görselleri 90_ klasörüne kopyala (izinliDosya_ klasöre göre denetliyorsa)
+  var hedef = haberKlasoru_(gun, r[K['Kimlik']], r[K['Başlık']]);
+  var kaynakK = altKlasor_(hedef, 'kaynak');
+  var yeniIds = String(r[K['Görseller']]).split('\n').filter(String).map(function (id) {
+    try { return DriveApp.getFileById(id).makeCopy(kaynakK).getId(); } catch (e) { return id; }
+  });
+  r[K['Görseller']] = yeniIds.join('\n');
+  var eski = satirBul_(r[K['Kimlik']]);
+  var satirNo = eski || sh.getLastRow() + 1;
+  sh.getRange(satirNo, 1, 1, BASLIKLAR.length).setValues([r]);
+  sh.getRange(satirNo, K['Seç'] + 1).insertCheckboxes().setValue(true);
+  SpreadsheetApp.flush();
+  log_('deneme', 'Deneme satırı ' + satirNo + ': ' + r[K['Başlık']] + ' · HOOK: ' + hs.hook + ' · SLOGAN: ' + hs.slogan);
+  videoTetikle();
+  return 'satır ' + satirNo + ' · ' + hedef.getUrl();
+}
+
+function hookSloganUret_(h) {
+  var cevap = llm_('Kısa dikey haber videoları için metin yazarısın. Yalnız JSON döndürürsün. Bilgi uydurmazsın.',
+    ['Haber: ' + h.baslik, 'Ayrıntı: ' + (h.ekran || []).join(' '),
+     '"hook": en çok 55 karakter, ilk 3 saniyede izleyeni durduran vurucu cümle ya da soru; yalnız verilen bilgiye dayan.',
+     '"slogan": en çok 45 karakter, enerjik, umutlu; emek ve dayanışmanın, insanlığın kazanacağı duygusu.',
+     'Biçim: {"hook":"...","slogan":"..."}'].join('\n'));
+  try {
+    var j = JSON.parse(String(cevap).replace(/^\x60{3}(json)?/i, '').replace(/\x60{3}\s*$/, '').trim());
+    if (j.hook && j.slogan) return { hook: String(j.hook).slice(0, 70), slogan: String(j.slogan).slice(0, 60) };
+  } catch (e) {}
+  return { hook: hookYedek_(h), slogan: 'Birlikte durursak kazanırız.' };
 }
