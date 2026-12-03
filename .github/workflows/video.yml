@@ -4,10 +4,10 @@ on:
   repository_dispatch:
     types: [gorsel_hazir]        # Apps Script fotoğrafları çekince tetikler
   workflow_dispatch:             # elle: Actions → Haber videolari → Run workflow
-  schedule:                      # yedek (UTC): 09:45, 13:45, 19:45 TR
+  schedule:                      # yedek (UTC) — 04.12: öğle/akşam seçimleri 13:50 ve 18:50 TR'de; TR 09:45, 14:30, 19:30
     - cron: "45 6 * * *"
-    - cron: "45 10 * * *"
-    - cron: "45 16 * * *"
+    - cron: "30 11 * * *"
+    - cron: "30 16 * * *"
 
 concurrency:
   group: haber-video
