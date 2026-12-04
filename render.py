@@ -23,6 +23,7 @@ W, H = 1080, 1920
 FPS = 30
 GECIS = 0.5          # geçiş süresi (sn)
 YAKINLASMA = 0.07    # slayt boyunca %7 zoom
+ZP_KAT = 1.5           # zoompan girdisi kaç kat büyük (yumuşak hareket için)
 PARCA = 5 * 1024 * 1024
 KOK = os.path.dirname(os.path.abspath(__file__))
 AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
@@ -270,17 +271,24 @@ def _video_yap(fotolar, katmanlar, ds, cikti, gecici, zoom=True):
     girdiler, filtre = [], []
     for i in range(n):
         fp, kp = os.path.join(gecici, f"f{i}.png"), os.path.join(gecici, f"k{i}.png")
-        fotolar[i].save(fp)
         katmanlar[i].save(kp)
         t = ds[i] + 0.05
-        girdiler += ["-loop", "1", "-framerate", str(FPS), "-t", f"{t:.3f}", "-i", fp,
-                     "-loop", "1", "-framerate", str(FPS), "-t", f"{t:.3f}", "-i", kp]
-        z = f"(1+{YAKINLASMA}*t/{ds[i]:.3f})" if i % 2 == 0 else f"(1+{YAKINLASMA}*(1-t/{ds[i]:.3f}))"
-        olcek = (f"scale=w='2*trunc({W}*{z}/2)':h=-2:eval=frame:flags=bicubic,crop={W}:{H}," if zoom
-                 else f"scale={W}:{H},")
+        kare = int(math.ceil(t * FPS))
+        if zoom:
+            # 04.12.2026: her karede boyut değiştiren scale (eval=frame) runner'da rastgele SIGSEGV (-11) veriyor ve yavaştı.
+            # Yerine çıktı boyutu sabit zoompan: fotoğraf 2 kat büyük verilir (titremesin), kare sayısı kadar üretilir.
+            fotolar[i].resize((int(W * ZP_KAT) // 2 * 2, int(H * ZP_KAT) // 2 * 2), Image.BICUBIC).save(fp, compress_level=1)
+            z = f"1+{YAKINLASMA}*on/{kare}" if i % 2 == 0 else f"1+{YAKINLASMA}*(1-on/{kare})"
+            girdiler += ["-i", fp]
+            olcek = (f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={kare}:s={W}x{H}:fps={FPS},")
+        else:
+            fotolar[i].save(fp, compress_level=1)
+            girdiler += ["-loop", "1", "-framerate", str(FPS), "-t", f"{t:.3f}", "-i", fp]
+            olcek = f"scale={W}:{H},"
+        girdiler += ["-loop", "1", "-framerate", str(FPS), "-t", f"{t:.3f}", "-i", kp]
         filtre.append(
             f"[{2*i}:v]{olcek}setsar=1[p{i}];"
-            f"[p{i}][{2*i+1}:v]overlay=0:0:format=auto,fps={FPS},format=yuv420p,settb=AVTB[v{i}]")
+            f"[p{i}][{2*i+1}:v]overlay=0:0:format=auto:shortest=1,fps={FPS},format=yuv420p,settb=AVTB[v{i}]")
     son = "v0"
     ofs = 0.0
     for i in range(1, n):
