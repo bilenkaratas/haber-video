@@ -314,17 +314,15 @@ def _video_yap(fotolar, katmanlar, ds, cikti, gecici, zoom=True):
     subprocess.run(kmt, check=True)
     return toplam
 
-def haber_isle(is_, gorseller, klasor):
-    """gorseller: [(PIL.Image, kaynak)] → klasöre dikey/*.jpg, kapak.jpg, video.mp4"""
-    os.makedirs(os.path.join(klasor, "dikey"), exist_ok=True)
-    tarih_s = str(is_.get("tarih", ""))
+def tarih_yaz(tarih_s):
     try:
-        dt = datetime.strptime(tarih_s, "%Y%m%d")
-        tarih = f"{dt.day} {AYLAR[dt.month-1]} {dt.year}"
+        dt = datetime.strptime(str(tarih_s), "%Y%m%d")
+        return f"{dt.day} {AYLAR[dt.month-1]} {dt.year}"
     except ValueError:
-        tarih = tarih_s
-    marka = is_.get("marka", "SINIFIN SESİ")
-    baslik = is_["baslik"].strip()
+        return str(tarih_s)
+
+def ekran_coz(is_):
+    """Ekran metninden HOOK: / SLOGAN: ayıklar → (hook, slogan, cümleler)."""
     hook, slogan, ekran = None, None, []
     for e in is_.get("ekran", []):
         e = e.strip()
@@ -337,7 +335,64 @@ def haber_isle(is_, gorseller, klasor):
         else:
             ekran.append(e)
     hook = hook or is_.get("hook")
-    slogan = slogan or is_.get("slogan") or SLOGANLAR[sum(map(ord, str(is_.get("id", baslik)))) % len(SLOGANLAR)]
+    slogan = slogan or is_.get("slogan") or SLOGANLAR[sum(map(ord, str(is_.get("id", is_.get("baslik", ""))))) % len(SLOGANLAR)]
+    return hook, slogan, ekran
+
+def kisa_baslik(s, kelime=6):
+    w = str(s).split()
+    return " ".join(w[:kelime]) + ("…" if len(w) > kelime else "")
+
+OZET_SURE = 6.0   # toplu videonun açılış özeti (sn)
+
+def toplu_isle(is_, haber_gorselleri, klasor):
+    """06.12.2026 (D67): bölüm başına toplu video.
+    Sıra: kısa özet (sonda ne geleceğini hook'la söyler) → en az aranan haber → … → en çok aranan haber
+    (başlığı ancak sonda açılır, izleyici sonuna kadar kalsın) → en çok arananın sloganı.
+    haber_gorselleri: is_["haberler"] ile aynı sırada [(PIL.Image, kaynak)] listeleri."""
+    os.makedirs(klasor, exist_ok=True)
+    haberler = is_["haberler"]
+    tarih = tarih_yaz(is_.get("tarih", ""))
+    marka = is_.get("marka", "SINIFIN SESİ")
+    son_hook, son_slogan, _ = ekran_coz(haberler[-1])
+    onceki = [kisa_baslik(h["baslik"]) for h in haberler[:-1]]
+    ozet = "Bu videoda: " + ", ".join(onceki) + " ve sonda: " + (son_hook or "bugünün en çok aranan haberi")
+
+    parcalar, tur, fotolar, kaynaklar, basliklar = [ozet], ["hook"], [], [""], [""]
+    ilk_kareler = haber_gorselleri[-1] or [(yazisiz_zemin(), "")]
+    fotolar.append(dikey_kare(ilk_kareler[0][0]) if haber_gorselleri[-1] else ilk_kareler[0][0])
+    for h, gorseller in zip(haberler, haber_gorselleri):
+        _, _, ekran = ekran_coz(h)
+        kareler = [(dikey_kare(img), k) for img, k in gorseller] or [(yazisiz_zemin(), "")]
+        slaytlar = [(h["baslik"].strip(), "baslik")] + [(c, "metin") for c in ekran[:2]]
+        for j, (metin, t) in enumerate(slaytlar):
+            kare, kaynak = kareler[j % len(kareler)]
+            parcalar.append(metin); tur.append(t); fotolar.append(kare); kaynaklar.append(kaynak); basliklar.append(h["baslik"].strip())
+    parcalar.append(son_slogan); tur.append("slogan"); fotolar.append(fotolar[-1]); kaynaklar.append(""); basliklar.append("")
+
+    n = len(parcalar)
+    sabit = {0: OZET_SURE, n - 1: SLOGAN_SURE}
+    ds = sureler(parcalar, float(is_.get("maks_saniye", 90)), sabit)
+    katmanlar = [katman(basliklar[i], parcalar[i], i, n, kaynaklar[i] if tur[i] in ("baslik", "metin") else "",
+                        tarih, marka, tur[i], is_.get("cta", CTA)) for i in range(n)]
+    kapak = Image.alpha_composite(fotolar[0].convert("RGBA"), katmanlar[0]).convert("RGB")
+    kapak.save(os.path.join(klasor, "kapak.jpg"), quality=90)
+    with tempfile.TemporaryDirectory() as g:
+        sure = video_yap(fotolar, katmanlar, ds, os.path.join(klasor, "video.mp4"), g)
+    seo_dosyalari_yaz(is_, parcalar, ds, klasor)
+    return sure, sum(len(x) for x in haber_gorselleri)
+
+def haber_isle(is_, gorseller, klasor):
+    """gorseller: [(PIL.Image, kaynak)] → klasöre dikey/*.jpg, kapak.jpg, video.mp4"""
+    os.makedirs(os.path.join(klasor, "dikey"), exist_ok=True)
+    tarih_s = str(is_.get("tarih", ""))
+    try:
+        dt = datetime.strptime(tarih_s, "%Y%m%d")
+        tarih = f"{dt.day} {AYLAR[dt.month-1]} {dt.year}"
+    except ValueError:
+        tarih = tarih_s
+    marka = is_.get("marka", "SINIFIN SESİ")
+    baslik = is_["baslik"].strip()
+    hook, slogan, ekran = ekran_coz(is_)
 
     kareler = []
     for i, (img, kaynak) in enumerate(gorseller):
@@ -374,7 +429,48 @@ def haber_isle(is_, gorseller, klasor):
 
     with tempfile.TemporaryDirectory() as g:
         sure = video_yap(fotolar, katmanlar, ds, os.path.join(klasor, "video.mp4"), g)
+    seo_dosyalari_yaz(is_, parcalar, ds, klasor)   # 06.12.2026 (D67)
     return sure, len(gorseller)
+
+# ------------------------------------------------------------------ SEO (06.12.2026, D67)
+# YouTube ve Instagram altyazıyı (SRT) aramada metin olarak okur; ekrandaki yazılar sesli okunmadığı için
+# her slaytın metni kendi süresince altyazı olur. yukleme.txt: başlık, açıklama, etiketler (elle yüklerken kopyalanır).
+def _srt_zaman(t):
+    ms = int(round(max(0.0, t) * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+def seo_dosyalari_yaz(is_, parcalar, ds, klasor):
+    satirlar, bas = [], 0.0
+    for i, (metin, d) in enumerate(zip(parcalar, ds)):
+        bit = bas + d - (GECIS if i < len(ds) - 1 else 0)
+        satirlar += [str(i + 1), f"{_srt_zaman(bas)} --> {_srt_zaman(bit)}", " ".join(str(metin).split()), ""]
+        bas = bit
+    with open(os.path.join(klasor, "altyazi.srt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(satirlar))
+    baslik = (is_.get("seo_baslik") or is_.get("baslik") or "").strip()
+    aciklama = (is_.get("aciklama") or "").strip()
+    etiketler = " ".join(is_.get("etiketler") or [])
+    if is_.get("tur") == "toplu":
+        sira = (f"YAYIN SIRASI:\nBölüm toplu videosu ({is_.get('bolum', '')}): ayrı videolardan sonra yayınlayın.\n"
+                f"İçindeki sıra: özet → en az aranan → en çok aranan (sonda).\n\n")
+    elif is_.get("yayin_sirasi"):
+        sira = (f"YAYIN SIRASI: {is_['yayin_sirasi']}/{is_.get('yayin_toplam') or '?'} "
+                f"(1 = bölümün en az aranan haberi, önce yayınlanır; en çok aranan en son)\n"
+                + (f"GOOGLE TRENDS: {is_['trend']}\n" if is_.get("trend") else "") + "\n")
+    else:
+        sira = ""
+    with open(os.path.join(klasor, "yukleme.txt"), "w", encoding="utf-8") as f:
+        f.write(sira + f"BAŞLIK (YouTube Shorts / Reels, ≤60 karakter):\n{baslik}\n\n"
+                f"AÇIKLAMA:\n{aciklama}\n\n"
+                f"ETİKETLER:\n{etiketler}\n\n"
+                f"DOSYA ADI:\n{dosya_adi(is_)}.mp4\n\n"
+                "NOT: Altyazı için aynı adlı .srt dosyasını yükleyin; kapak olarak -kapak.jpg kullanılabilir.\n")
+
+def dosya_adi(is_):
+    """SEO dosya adı (haber_gorsel üretir); eski satırlarda kimlik."""
+    ad = str(is_.get("dosya_adi") or "").strip()
+    ad = "".join(c for c in ad.lower() if c.isascii() and (c.isalnum() or c == "-")).strip("-")
+    return ad or str(is_["id"])
 
 # ------------------------------------------------------------------ web istemcisi
 class Web:
@@ -434,6 +530,9 @@ def web_calistir(url, token, cikti):
     isler = w.get(islem="isler")["isler"]
     print(f"{len(isler)} haber işlenecek")
     for is_ in isler:
+        if is_.get("tur") == "toplu":   # 06.12.2026 (D67)
+            toplu_web(w, is_, cikti)
+            continue
         print("•", is_["id"], is_["baslik"])
         klasor = os.path.join(cikti, is_["id"])
         try:
@@ -447,8 +546,11 @@ def web_calistir(url, token, cikti):
             sure, adet = haber_isle(is_, gorseller, klasor)
             for f in sorted(os.listdir(os.path.join(klasor, "dikey"))):
                 w.yukle(is_["id"], os.path.join(klasor, "dikey", f), f, "image/jpeg", alt="dikey")
-            w.yukle(is_["id"], os.path.join(klasor, "kapak.jpg"), "kapak.jpg", "image/jpeg")
-            w.yukle(is_["id"], os.path.join(klasor, "video.mp4"), is_["id"] + ".mp4", "video/mp4")
+            ad = dosya_adi(is_)   # 06.12.2026 (D67): SEO dosya adı
+            w.yukle(is_["id"], os.path.join(klasor, "kapak.jpg"), ad + "-kapak.jpg", "image/jpeg")
+            w.yukle(is_["id"], os.path.join(klasor, "altyazi.srt"), ad + ".srt", "application/x-subrip")
+            w.yukle(is_["id"], os.path.join(klasor, "yukleme.txt"), ad + "-yukleme.txt", "text/plain")
+            w.yukle(is_["id"], os.path.join(klasor, "video.mp4"), ad + ".mp4", "video/mp4")
             w.post(islem="bitti", is_id=is_["id"],
                    **{"not": f"{adet} fotoğraf, {sure:.1f} sn video"})
             print(f"  tamam: {sure:.1f} sn")
@@ -459,16 +561,54 @@ def web_calistir(url, token, cikti):
             except Exception:
                 pass
 
+TOPLU_FOTO = 2   # toplu videoda haber başına en çok fotoğraf (indirme ve süre)
+
+def toplu_web(w, is_, cikti):
+    print("■ toplu", is_["id"], is_.get("bolum", ""), f"({len(is_['haberler'])} haber)")
+    klasor = os.path.join(cikti, is_["id"])
+    try:
+        w.post(islem="basla", is_id=is_["id"])
+        haber_gorselleri = []
+        for h in is_["haberler"]:
+            l = []
+            for g in h["gorseller"][:TOPLU_FOTO]:
+                img = resim_ac(base64.b64decode(w.get(islem="dosya", id=g["id"])["veri"]))
+                if img:
+                    l.append((img, g.get("kaynak", "")))
+            haber_gorselleri.append(l)
+        sure, adet = toplu_isle(is_, haber_gorselleri, klasor)
+        ad = dosya_adi(is_)
+        w.yukle(is_["id"], os.path.join(klasor, "kapak.jpg"), ad + "-kapak.jpg", "image/jpeg")
+        w.yukle(is_["id"], os.path.join(klasor, "altyazi.srt"), ad + ".srt", "application/x-subrip")
+        w.yukle(is_["id"], os.path.join(klasor, "yukleme.txt"), ad + "-yukleme.txt", "text/plain")
+        w.yukle(is_["id"], os.path.join(klasor, "video.mp4"), ad + ".mp4", "video/mp4")
+        w.post(islem="bitti", is_id=is_["id"], **{"not": f"{len(is_['haberler'])} haber, {adet} fotoğraf, {sure:.1f} sn"})
+        print(f"  tamam: {sure:.1f} sn")
+    except Exception as e:
+        print("  HATA:", e)
+        try:
+            w.post(islem="bitti", is_id=is_["id"], hata=True, **{"not": "render hatası: " + str(e)[:300]})
+        except Exception:
+            pass
+
 def yerel_calistir(yol, cikti):
     isler = json.load(open(yol, encoding="utf-8"))
     taban = os.path.dirname(os.path.abspath(yol))
-    for is_ in isler:
-        gorseller = []
-        for g in is_.get("gorseller", []):
+    def ac(liste):
+        l = []
+        for g in liste:
             p = g["yol"] if os.path.isabs(g["yol"]) else os.path.join(taban, g["yol"])
             img = resim_ac(open(p, "rb").read())
             if img:
-                gorseller.append((img, g.get("kaynak", "")))
+                l.append((img, g.get("kaynak", "")))
+        return l
+    for is_ in isler:
+        if is_.get("tur") == "toplu":
+            sure, adet = toplu_isle(is_, [ac(h.get("gorseller", [])[:TOPLU_FOTO]) for h in is_["haberler"]],
+                                    os.path.join(cikti, is_["id"]))
+            print(f"{is_['id']} (toplu): {adet} fotoğraf, {sure:.1f} sn → {os.path.join(cikti, is_['id'])}")
+            continue
+        gorseller = ac(is_.get("gorseller", []))
         sure, adet = haber_isle(is_, gorseller, os.path.join(cikti, is_["id"]))
         print(f"{is_['id']}: {adet} fotoğraf, {sure:.1f} sn → {os.path.join(cikti, is_['id'])}")
 
