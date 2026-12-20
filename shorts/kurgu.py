@@ -5,6 +5,24 @@ Replikler arasına doğal duraklamanın üstüne 0,5–1 sn ek boşluk konur. Ko
 import argparse, json, os, random, re, subprocess
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
+def ff(komut, **kw):
+    """20.12.2026 (D89c): ffmpeg'i girişsiz (-nostdin), süre sınırıyla (FF_SINIR sn) ve günlüklü çalıştırır.
+    GitHub'da bir ffmpeg adımı 58 dk takıldı; artık takılan adım hata verir, o Shorts atlanır, iş sürer."""
+    import time as _t
+    komut = [komut[0], "-nostdin"] + list(komut[1:])
+    kw.pop("check", None)
+    bas = _t.time()
+    try:
+        r = subprocess.run(komut, stdin=subprocess.DEVNULL, timeout=float(os.environ.get("FF_SINIR", "420")), check=True, **kw)
+    except subprocess.TimeoutExpired:
+        print(f"   ⚠ ffmpeg {os.environ.get('FF_SINIR', '420')} sn'de bitmedi: {' '.join(map(str, komut))[:400]}", flush=True)
+        raise
+    sure = _t.time() - bas
+    if sure > 20 or os.environ.get("FF_GUNLUK"):
+        print(f"   ffmpeg {sure:.0f} sn: {' '.join(map(str, komut))[:300]}", flush=True)
+    return r
+
+
 W, H, FPS = 1080, 1920, 30
 AZAMI_GORSEL = 13.0
 SON_KART = 4.0
@@ -97,7 +115,7 @@ def nabiz_klip(kart, sure, cikti, i):
         kare = zemin.copy(); kare.paste(bl, ((W - bl.width) // 2, yc - bl.height // 2), bl)
         kare.save(f"{kd}/{fr:04d}.jpg", quality=92)
     yol = cikti + f".g{i}.mp4"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-framerate", str(FPS), "-i", f"{kd}/%04d.jpg", "-vf", "format=yuv420p",
+    ff(["ffmpeg", "-y", "-v", "error", "-framerate", str(FPS), "-i", f"{kd}/%04d.jpg", "-vf", "format=yuv420p",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", yol], check=True)
     return yol
 
@@ -115,7 +133,7 @@ def gorsel_klip(img, sure, cikti, i):
     p = cikti + f".g{i}.png"; img.save(p)
     n = max(1, int(round(sure * FPS)))
     z = f"1.12-0.12*on/{n}" if i % 2 == 0 else f"1+0.12*on/{n}"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", str(FPS), "-t", f"{sure + 0.1:.3f}", "-i", p,
+    ff(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", str(FPS), "-t", f"{sure + 0.1:.3f}", "-i", p,
                     "-vf", f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n}:s={W}x{H}:fps={FPS},format=yuv420p",
                     "-frames:v", str(n), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", cikti + f".g{i}.mp4"], check=True)
     os.remove(p)
@@ -269,11 +287,11 @@ def uret(plan, cikti_dizin, link, kaynak_goster, hz, mp3):
         img = dikey(x["yol"]) if tur == "foto" else bilgi_karti(x)
         klipler.append(gorsel_klip(img, z - a, tp, i))
     son = bitis_karesi(plan["tarih"], link); son.save(tp + ".son.png")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", str(FPS), "-t", f"{SON_KART:.3f}", "-i", tp + ".son.png",
+    ff(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", str(FPS), "-t", f"{SON_KART:.3f}", "-i", tp + ".son.png",
                     "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", tp + ".son.mp4"], check=True)
     with open(liste, "w") as f:
         for k in klipler + [tp + ".son.mp4"]: f.write(f"file '{os.path.abspath(k)}'\n")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", liste, "-c", "copy", tp + ".gorsel.mp4"], check=True)
+    ff(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", liste, "-c", "copy", tp + ".gorsel.mp4"], check=True)
     # 4) yazı katmanı: durum değişim anlarında RGBA kareler (concat demuxer ile süreli)
     taban = ust_katman(plan["tarih"])
     anlar = sorted({0.0, konusma} | {a for a, *_ in altyazi} | {z for _, z, *_ in altyazi} | {s["bas"] for s in sahneler}
@@ -294,7 +312,7 @@ def uret(plan, cikti_dizin, link, kaynak_goster, hz, mp3):
     with open(katman_list, "w") as f:
         for p, d in parcalar: f.write(f"file '{os.path.abspath(p)}'\nduration {d:.3f}\n")
         f.write(f"file '{os.path.abspath(parcalar[-1][0])}'\n")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", katman_list, "-vf", f"fps={FPS},format=rgba",
+    ff(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", katman_list, "-vf", f"fps={FPS},format=rgba",
                     "-c:v", "qtrle", tp + ".katman.mov"], check=True)
     # 5) ses: parçalar art arda (0,25 sn ara), sonda bitiş kartı kadar sessizlik
     sf = []; girdi = ["-i", mp3]
@@ -306,7 +324,7 @@ def uret(plan, cikti_dizin, link, kaynak_goster, hz, mp3):
               f"apad=whole_dur={toplam:.3f},loudnorm=I=-16:TP=-1.5:LRA=11[a]")
     # 6) birleştir
     mp4 = os.path.join(cikti_dizin, ad + ".mp4")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", tp + ".gorsel.mp4", "-i", tp + ".katman.mov", *girdi,
+    ff(["ffmpeg", "-y", "-v", "error", "-i", tp + ".gorsel.mp4", "-i", tp + ".katman.mov", *girdi,
                     "-filter_complex", ";".join(sf) + f";color=c=0xE63946:s={W}x8:r={FPS}:d={konusma:.3f}[bar];[0:v][1:v]overlay=0:0:eof_action=pass[ov];"
                     f"[ov][bar]overlay=x='-W+W*t/{konusma:.3f}':y=60:eof_action=pass,format=yuv420p[v]",
                     "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(FPS),

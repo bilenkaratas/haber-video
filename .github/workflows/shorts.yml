@@ -25,6 +25,8 @@ jobs:
       SHORTS_LINK: "true"        # true: videoda t.me/gunluk_haber bandı + bitiş kartı + gönderide link
       SHORTS_KAYNAK: "false"     # true: fotoğraf künyesi ("Görsel: site") ve gönderide görsel kaynakları
       PYTHONUNBUFFERED: "1"      # günlük satırları anında görünsün
+      FF_GUNLUK: "1"             # her ffmpeg adımını süresiyle yaz (takılma teşhisi; sonra kaldırılabilir)
+      FF_SINIR: "420"            # tek ffmpeg adımı en çok 7 dk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

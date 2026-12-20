@@ -16,6 +16,24 @@ from datetime import datetime, timedelta, timezone
 
 from . import hizala, kurgu, plan as planlama
 
+def ff(komut, **kw):
+    """20.12.2026 (D89c): ffmpeg'i girişsiz (-nostdin), süre sınırıyla (FF_SINIR sn) ve günlüklü çalıştırır.
+    GitHub'da bir ffmpeg adımı 58 dk takıldı; artık takılan adım hata verir, o Shorts atlanır, iş sürer."""
+    import time as _t
+    komut = [komut[0], "-nostdin"] + list(komut[1:])
+    kw.pop("check", None)
+    bas = _t.time()
+    try:
+        r = subprocess.run(komut, stdin=subprocess.DEVNULL, timeout=float(os.environ.get("FF_SINIR", "420")), check=True, **kw)
+    except subprocess.TimeoutExpired:
+        print(f"   ⚠ ffmpeg {os.environ.get('FF_SINIR', '420')} sn'de bitmedi: {' '.join(map(str, komut))[:400]}", flush=True)
+        raise
+    sure = _t.time() - bas
+    if sure > 20 or os.environ.get("FF_GUNLUK"):
+        print(f"   ffmpeg {sure:.0f} sn: {' '.join(map(str, komut))[:300]}", flush=True)
+    return r
+
+
 AYLAR = ["OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN", "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK"]
 
 
@@ -34,7 +52,7 @@ def mp3_birlestir(yollar, hedef):
     with open(hedef + ".list", "w") as f:
         for y in yollar:
             f.write(f"file '{os.path.abspath(y)}'\n")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", hedef + ".list", "-c", "copy", hedef], check=True)
+    ff(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", hedef + ".list", "-c", "copy", hedef], check=True)
     return hedef
 
 
@@ -59,9 +77,17 @@ def bolum_isle(manifest, mp3, foto_yolu, cikti, link, kaynak):
     for a, s in atlanan:
         print(f"  – atlandı ({s} sn < {planlama.ASGARI:.0f}): {a}")
     dosyalar = [zj]
+    import time as _t
     for p in planlar:
         p["mp3_ad"] = os.path.basename(mp3)
-        mp4, sure = kurgu.uret(p, cikti, link, kaynak, hz, mp3)
+        print(f"  … {p['ad']} üretiliyor ({len(p['haberler'])} haber)", flush=True)
+        t0 = _t.time()
+        try:
+            mp4, sure = kurgu.uret(p, cikti, link, kaynak, hz, mp3)
+        except Exception as e:   # bir Shorts düşerse bölümün ötekileri sürer (D89c)
+            print(f"  ✗ {p['ad']}: {str(e)[:300]}", flush=True)
+            continue
+        print(f"    {(_t.time() - t0):.0f} sn", flush=True)
         ad = os.path.splitext(mp4)[0]
         print(f"  ✓ {os.path.basename(mp4)}  {sure:.1f} sn  ({', '.join(h['baslik'][:40] for h in p['haberler'])})")
         dosyalar += [mp4, ad + "-gonderi.txt", ad + "-zaman.txt"]
