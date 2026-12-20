@@ -1,0 +1,47 @@
+name: Shorts
+
+# 20.12.2026 (D89): günün bölüm podcast'lerinden haber başına 80–120 sn dikey Shorts.
+# Gemini/DeepSeek kullanmaz; hizalama (Resemblyzer) ve video burada üretilir, Drive'a haber_gorsel üzerinden yazılır.
+on:
+  repository_dispatch:
+    types: [shorts_hazir]        # haber_gorsel: konuGorselleri bütün bölümleri bitirince
+  workflow_dispatch:
+    inputs:
+      gun:
+        description: "Gün (yyyyMMdd); boş = bugün (TR)"
+        required: false
+  schedule:
+    - cron: "15 8 * * *"         # yedek: 11:15 TR (zaten üretilmiş bölümler atlanır)
+
+concurrency:
+  group: haber-shorts
+  cancel-in-progress: false
+
+jobs:
+  shorts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SHORTS_LINK: "true"        # true: videoda t.me/gunluk_haber bandı + bitiş kartı + gönderide link
+      SHORTS_KAYNAK: "false"     # true: fotoğraf künyesi ("Görsel: site") ve gönderide görsel kaynakları
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-shorts.txt
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Python paketleri (torch CPU)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-shorts.txt
+      - name: Shorts üret ve Drive'a yükle
+        env:
+          GORSEL_URL: ${{ secrets.GORSEL_URL }}
+          GORSEL_TOKEN: ${{ secrets.GORSEL_TOKEN }}
+          GUN: ${{ github.event.client_payload.gun || inputs.gun }}
+        run: |
+          if [ -n "$GUN" ]; then python -m shorts.isle --web --gun "$GUN" --cikti cikti_shorts
+          else python -m shorts.isle --web --cikti cikti_shorts; fi

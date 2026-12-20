@@ -515,6 +515,15 @@ class Web:
                           veri=base64.b64encode(veri[s * PARCA:(s + 1) * PARCA]).decode())
         return j
 
+    def shorts_yukle(self, gun, yol, ad, mime):
+        """20.12.2026 (D89): Shorts çıktısı → Drive <görsel kökü>/<gün>/shorts/ (haber_gorsel shorts_parca)."""
+        veri = open(yol, "rb").read()
+        toplam = max(1, math.ceil(len(veri) / PARCA))
+        for s in range(toplam):
+            j = self.post(islem="shorts_parca", gun=gun, ad=ad, mime=mime, sira=s + 1, toplam=toplam,
+                          veri=base64.b64encode(veri[s * PARCA:(s + 1) * PARCA]).decode())
+        return j
+
 def resim_ac(veri):
     try:
         img = Image.open(io.BytesIO(veri))

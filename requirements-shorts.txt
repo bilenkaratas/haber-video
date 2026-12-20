@@ -1,0 +1,7 @@
+# Shorts (D89) — torch CPU iş akışında ayrıca kurulur
+pillow>=10
+requests>=2.31
+numpy
+librosa>=0.10
+scikit-learn>=1.3
+resemblyzer==0.1.4
