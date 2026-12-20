@@ -14,8 +14,13 @@ on:
         description: "Shorts'u olan bölümleri de yeniden üret"
         type: boolean
         default: false
-  schedule:
-    - cron: "15 8 * * *"         # yedek: 11:15 TR (zaten üretilmiş bölümler atlanır)
+  schedule:                      # 20.12.2026 (D89e): sabah bültenin Shorts'ları 09:00'a hazır olsun
+    - cron: "7 2 * * *"          # 05:07 TR — sesi hazır bölümler
+    - cron: "37 3 * * *"         # 06:37 TR
+    - cron: "47 4 * * *"         # 07:47 TR
+    - cron: "22 5 * * *"         # 08:22 TR — son tur (09:00 hedefi)
+    - cron: "15 8 * * *"         # 11:15 TR — yedek (geç kalan bölümler)
+    # Yapılacak bölüm yoksa iş ~1 dk'da biter (kontrol adımı); dakikalar :00'dan kaçırıldı (GitHub cron gecikmesi).
 
 concurrency:
   group: haber-shorts
@@ -38,13 +43,26 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-shorts.txt
+      - name: Yapılacak bölüm var mı
+        id: kontrol
+        env:
+          GORSEL_URL: ${{ secrets.GORSEL_URL }}
+          GORSEL_TOKEN: ${{ secrets.GORSEL_TOKEN }}
+          GUN: ${{ github.event.client_payload.gun || inputs.gun }}
+          SHORTS_YENIDEN: ${{ inputs.yeniden && 'true' || '' }}
+        run: |
+          pip install -q requests
+          python shorts/kontrol.py
       - name: ffmpeg
+        if: steps.kontrol.outputs.is_var == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Python paketleri (torch CPU)
+        if: steps.kontrol.outputs.is_var == 'true'
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-shorts.txt
       - name: Shorts üret ve Drive'a yükle
+        if: steps.kontrol.outputs.is_var == 'true'
         env:
           GORSEL_URL: ${{ secrets.GORSEL_URL }}
           GORSEL_TOKEN: ${{ secrets.GORSEL_TOKEN }}

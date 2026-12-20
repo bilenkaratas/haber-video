@@ -139,6 +139,12 @@ def web(gun, cikti, link, kaynak):
                 d = w.get(islem="dosya", id=mid)
                 p = os.path.join(gec, f"ses{j}.mp3"); open(p, "wb").write(base64.b64decode(d["veri"])); yollar.append(p)
             mp3 = mp3_birlestir(yollar, os.path.join(gec, bolum + ".mp3"))
+            # D89e: ikiye bölünen bölümün yalnız ilk parçası hazırsa ses metinden çok kısa kalır → bu tur atla, sonraki tur alır
+            sure = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp3],
+                                        capture_output=True, text=True).stdout.strip() or 0)
+            beklenen = sum(len(r["metin"]) for r in manifest["replikler"]) / 14.8   # 20.12 Türkiye: 14,8 karakter/sn
+            if sure < 0.6 * beklenen:
+                print(f"  ⏳ ses eksik görünüyor ({sure:.0f} sn, metne göre ~{beklenen:.0f} sn); sonraki tura kaldı"); continue
             onbellek = {}
 
             def foto_yolu(g):
