@@ -314,21 +314,35 @@ def uret(plan, cikti_dizin, link, kaynak_goster, hz, mp3):
         f.write(f"file '{os.path.abspath(parcalar[-1][0])}'\n")
     ff(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", katman_list, "-vf", f"fps={FPS},format=rgba",
                     "-c:v", "qtrle", tp + ".katman.mov"], check=True)
-    # 5) ses: parçalar art arda (0,25 sn ara), sonda bitiş kartı kadar sessizlik
-    sf = []; girdi = ["-i", mp3]
-    for j, (a, z, yer) in enumerate(ses_parca):
-        ms = int(round(yer * 1000))
-        sf.append(f"[2:a]atrim={a:.3f}:{z:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.03,afade=t=out:st={z - a - 0.05:.3f}:d=0.05,"
-                  f"adelay={ms}|{ms}[s{j}]")
-    sf.append("".join(f"[s{j}]" for j in range(len(ses_parca))) + f"amix=inputs={len(ses_parca)}:normalize=0:dropout_transition=0,"
-              f"apad=whole_dur={toplam:.3f},loudnorm=I=-16:TP=-1.5:LRA=11[a]")
-    # 6) birleştir
+    # 5) ses (D89c): MP3 bir kez çözülür, replik parçaları numpy ile yerlerine konur, loudnorm ayrı adımda.
+    #    Eski yol (tek filter_complex'te [2:a] başına atrim+adelay+amix) GitHub'da 25+ parçalı Shorts'ta 7 dk'yı aştı.
+    import numpy as np
+    SR = 48000
+    ham = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", mp3, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
+                         stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=300).stdout
+    kaynak = np.frombuffer(ham, dtype=np.float32)
+    iz = np.zeros(int(round(toplam * SR)) + SR, dtype=np.float32)
+    gi, gc = int(0.03 * SR), int(0.05 * SR)
+    for a, z, yer in ses_parca:
+        p0, p1 = int(round(a * SR)), int(round(z * SR))
+        parca = kaynak[p0:p1].copy()
+        if len(parca) > gi + gc:
+            parca[:gi] *= np.linspace(0, 1, gi, dtype=np.float32)
+            parca[-gc:] *= np.linspace(1, 0, gc, dtype=np.float32)
+        h0 = int(round(yer * SR)); h1 = min(len(iz), h0 + len(parca))
+        iz[h0:h1] += parca[:h1 - h0]
+    iz = iz[:int(round(toplam * SR))]
+    ham_wav = tp + ".ses.f32"; iz.tofile(ham_wav)
+    ses_wav = tp + ".ses.wav"
+    ff(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", ham_wav,
+        "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", str(SR), "-ac", "2", "-c:a", "pcm_s16le", ses_wav], check=True)
+    # 6) birleştir: görüntü + yazı katmanı + ilerleme çubuğu + hazır ses
     mp4 = os.path.join(cikti_dizin, ad + ".mp4")
-    ff(["ffmpeg", "-y", "-v", "error", "-i", tp + ".gorsel.mp4", "-i", tp + ".katman.mov", *girdi,
-                    "-filter_complex", ";".join(sf) + f";color=c=0xE63946:s={W}x8:r={FPS}:d={konusma:.3f}[bar];[0:v][1:v]overlay=0:0:eof_action=pass[ov];"
-                    f"[ov][bar]overlay=x='-W+W*t/{konusma:.3f}':y=60:eof_action=pass,format=yuv420p[v]",
-                    "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(FPS),
-                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{toplam:.3f}", "-movflags", "+faststart", mp4], check=True)
+    ff(["ffmpeg", "-y", "-v", "error", "-i", tp + ".gorsel.mp4", "-i", tp + ".katman.mov", "-i", ses_wav,
+        "-filter_complex", f"color=c=0xE63946:s={W}x8:r={FPS}:d={konusma:.3f}[bar];[0:v][1:v]overlay=0:0:eof_action=pass[ov];"
+        f"[ov][bar]overlay=x='-W+W*t/{konusma:.3f}':y=60:eof_action=pass,format=yuv420p[v]",
+        "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{toplam:.3f}", "-movflags", "+faststart", mp4], check=True)
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)
     # 7) gönderi metni + zaman işaretleri

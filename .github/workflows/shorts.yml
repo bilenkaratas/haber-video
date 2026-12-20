@@ -10,6 +10,10 @@ on:
       gun:
         description: "Gün (yyyyMMdd); boş = bugün (TR)"
         required: false
+      yeniden:
+        description: "Shorts'u olan bölümleri de yeniden üret"
+        type: boolean
+        default: false
   schedule:
     - cron: "15 8 * * *"         # yedek: 11:15 TR (zaten üretilmiş bölümler atlanır)
 
@@ -45,6 +49,7 @@ jobs:
           GORSEL_URL: ${{ secrets.GORSEL_URL }}
           GORSEL_TOKEN: ${{ secrets.GORSEL_TOKEN }}
           GUN: ${{ github.event.client_payload.gun || inputs.gun }}
+          SHORTS_YENIDEN: ${{ inputs.yeniden && 'true' || '' }}
         run: |
           if [ -n "$GUN" ]; then python -m shorts.isle --web --gun "$GUN" --cikti cikti_shorts
           else python -m shorts.isle --web --cikti cikti_shorts; fi

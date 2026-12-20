@@ -125,7 +125,7 @@ def web(gun, cikti, link, kaynak):
     os.makedirs(cikti, exist_ok=True)
     for is_ in isler:
         bolum = is_["bolum"]
-        if is_.get("yapildi"):
+        if is_.get("yapildi") and os.environ.get("SHORTS_YENIDEN", "").lower() not in ("1", "true", "evet"):
             print("•", bolum, "— Shorts zaten var, atlandı"); continue
         if not is_.get("mp3"):
             print("•", bolum, "— MP3 yok, atlandı"); continue
