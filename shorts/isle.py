@@ -132,6 +132,7 @@ def web(gun, cikti, link, kaynak):
             hedef = os.path.join(cikti, bolum); os.makedirs(hedef, exist_ok=True)
             for f in bolum_isle(manifest, mp3, foto_yolu, hedef, link, kaynak):
                 mime = "video/mp4" if f.endswith(".mp4") else ("application/json" if f.endswith(".json") else "text/plain")
+                print("  ↑", os.path.basename(f), f"{os.path.getsize(f) // 1024} KB")
                 w.shorts_yukle(gun, f, os.path.basename(f), mime)
             w.post(islem="shorts_bitti", gun=gun, bolum=bolum)
         except Exception as e:

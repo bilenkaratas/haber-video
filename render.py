@@ -516,8 +516,27 @@ class Web:
         return j
 
     def shorts_yukle(self, gun, yol, ad, mime):
-        """20.12.2026 (D89): Shorts çıktısı → Drive <görsel kökü>/<gün>/shorts/ (haber_gorsel shorts_parca)."""
+        """20.12.2026 (D89b): Shorts çıktısı → Drive <görsel kökü>/<gün>/shorts/.
+        haber_gorsel yalnız Drive yükleme oturumu açar (shorts_oturum); dosya tek PUT ile doğrudan Drive'a gider.
+        Oturum açılamazsa (eski dağıtım) parça parça shorts_parca'ya düşer (küçük dosyalarda çalışır)."""
         veri = open(yol, "rb").read()
+        try:
+            j = self.post(islem="shorts_oturum", gun=gun, ad=ad, mime=mime)
+        except Exception as e:
+            j = {"ok": False, "hata": str(e)}
+        if j.get("ok") and j.get("url"):
+            for deneme in range(4):
+                try:
+                    r = self.r.put(j["url"], data=veri, headers={"Content-Type": mime}, timeout=600)
+                    if r.status_code in (200, 201):
+                        return r.json()
+                    hata = f"{r.status_code} {r.text[:200]}"
+                except Exception as e:
+                    hata = str(e)
+                print(f"   yükleme denemesi {deneme + 1}: {hata}")
+                time.sleep(10 * (deneme + 1))
+            raise RuntimeError(f"Drive yüklemesi başarısız: {ad}")
+        print(f"   ⚠ shorts_oturum yok ({j.get('hata')}); parça yüklemesine düşülüyor")
         toplam = max(1, math.ceil(len(veri) / PARCA))
         for s in range(toplam):
             j = self.post(islem="shorts_parca", gun=gun, ad=ad, mime=mime, sira=s + 1, toplam=toplam,

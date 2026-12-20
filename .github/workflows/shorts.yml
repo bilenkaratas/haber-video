@@ -20,10 +20,11 @@ concurrency:
 jobs:
   shorts:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       SHORTS_LINK: "true"        # true: videoda t.me/gunluk_haber bandı + bitiş kartı + gönderide link
       SHORTS_KAYNAK: "false"     # true: fotoğraf künyesi ("Görsel: site") ve gönderide görsel kaynakları
+      PYTHONUNBUFFERED: "1"      # günlük satırları anında görünsün
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
