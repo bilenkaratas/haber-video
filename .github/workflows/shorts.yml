@@ -20,6 +20,9 @@ on:
     - cron: "47 4 * * *"         # 07:47 TR
     - cron: "22 5 * * *"         # 08:22 TR — son tur (09:00 hedefi)
     - cron: "15 8 * * *"         # 11:15 TR — yedek (geç kalan bölümler)
+    - cron: "7 16 * * *"         # 19:07 TR — akşam Türkiye bülteni (18:00) (D89f)
+    - cron: "47 16 * * *"        # 19:47 TR
+    - cron: "37 17 * * *"        # 20:37 TR — akşam son tur
     # Yapılacak bölüm yoksa iş ~1 dk'da biter (kontrol adımı); dakikalar :00'dan kaçırıldı (GitHub cron gecikmesi).
 
 concurrency:

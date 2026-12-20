@@ -124,6 +124,8 @@ def plan_kur(manifest, zaman, gun_yazi, foto_yolu):
 
     planlar = []
     bolum_kisa = manifest.get("bolum_anahtar") or slug(manifest.get("bolum", ""))
+    if "-aksam-" in str(manifest.get("bolum", "")) and not bolum_kisa.startswith("aksam"):
+        bolum_kisa = "aksam-" + bolum_kisa   # D89f: akşam Türkiye bülteninin Shorts adları sabahınkiyle çakışmasın
     for g in gruplar:
         bolumler = []
         for k in g:
