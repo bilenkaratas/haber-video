@@ -273,7 +273,9 @@ def uret(plan, cikti_dizin, link, kaynak_goster, hz, mp3):
             kalan = len(fotolar) - fi
             if kalan > 0 and n > kalan and (z0 - a0) / kalan <= 15: n = kalan   # fotoğraf tekrarlanmasın (≤15 sn)
             for j in range(n):
-                if (sira % 3 == 2 and ki < len(serbest)) or not fotolar:
+                if not fotolar and not serbest:   # D92: fotoğrafsız ve kartsız konu → kendi başlık kartı, ödünç fotoğraf yok
+                    x = ("kart", {"buyuk": s.get("kicker") or "HABER", "alt": s.get("baslik") or ""})
+                elif (sira % 3 == 2 and ki < len(serbest)) or not fotolar:
                     x = ("kart", serbest[ki % max(1, len(serbest))]); ki += 1
                 else:
                     x = ("foto", fotolar[fi % len(fotolar)]); fi += 1

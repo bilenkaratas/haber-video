@@ -7,7 +7,7 @@ Kurallar:
   • Vurgu kartları: replikte geçen "17 milyar lira", "1196 gözaltı", "yüzde 30" gibi rakam+birim ifadeleri; ~20 sn'de en çok bir kart.
     Puan: para (+büyüklük) > insan sayısı (gözaltı, ölü, işçi…) > diğer; "70 ilde" gibi il sayıları kart olmaz.
 """
-import re, unicodedata
+import hashlib, os, re, unicodedata
 
 ASGARI, AZAMI = 80.0, 120.0
 EK_BOSLUK = 0.75          # replik başına ortalama ek boşluk (kurgu 0,5–1 sn arasında rastgele koyar)
@@ -85,9 +85,30 @@ def plan_kur(manifest, zaman, gun_yazi, foto_yolu):
     rep = manifest["replikler"]
     kd = lambda a, b: zaman[b][1] - zaman[a][0] + EK_BOSLUK * (b - a)     # replik a..b süresi (ek boşlukla)
     konular = []
+    # 21.12.2026 (D92) GÖRSEL BEKÇİSİ: bir fotoğraf (Drive kimliği ya da içerik özeti aynı) yalnız onu ilk alan konuda
+    # kullanılır; sonraki konudan çıkarılır. Fotoğrafı kalmayan haber konusu başka konunun fotoğrafını ÖDÜNÇ ALMAZ:
+    # başlık kartıyla girer (SHORTS_FOTOSUZ=false ise eskisi gibi atlanır). Hiç fotoğrafı olmayan Shorts üretilmez.
+    fotosuz_izin = os.environ.get("SHORTS_FOTOSUZ", "true").lower() not in ("0", "false", "hayir")
+    goruldu = {}
     for k in manifest["konular"]:
-        fotolar = [dict(yol=p, kaynak=g.get("kaynak", "")) for g in (k.get("gorseller") or []) for p in [foto_yolu(g)] if p]
-        uygun = k.get("tur") in SHORTS_TURLERI and fotolar
+        fotolar = []
+        for g in (k.get("gorseller") or []):
+            p = foto_yolu(g)
+            if not p:
+                continue
+            try:
+                with open(p, "rb") as f: ozet = hashlib.md5(f.read()).hexdigest()
+            except OSError:
+                ozet = None
+            anahtarlar = [x for x in (g.get("id"), ozet) if x]
+            sahibi = next((goruldu[x] for x in anahtarlar if x in goruldu), None)
+            if sahibi is not None and sahibi != k.get("no"):
+                print(f"  ⚠ görsel bekçisi: {k.get('baslik', '')[:50]} — fotoğraf {sahibi}. konuya ait, kullanılmadı")
+                continue
+            for x in anahtarlar: goruldu[x] = k.get("no")
+            fotolar.append(dict(yol=p, kaynak=g.get("kaynak", "")))
+        tur_ok = k.get("tur") in SHORTS_TURLERI
+        uygun = tur_ok and (fotolar or fotosuz_izin)
         konular.append(dict(k, fotolar=fotolar, uygun=bool(uygun)))
     gruplar, simdiki, atlanan = [], [], []
 
@@ -122,6 +143,15 @@ def plan_kur(manifest, zaman, gun_yazi, foto_yolu):
             kapat()
     kapat()
 
+    # D92: içinde hiç fotoğraflı konu olmayan Shorts yalnız kartlardan oluşurdu → atlanır
+    temiz = []
+    for g in gruplar:
+        if any(x["fotolar"] for x in g):
+            temiz.append(g)
+        else:
+            atlanan.append((", ".join(x["baslik"] for x in g) + " [fotoğraf yok]", round(sure(g), 1)))
+    gruplar = temiz
+
     planlar = []
     bolum_kisa = manifest.get("bolum_anahtar") or slug(manifest.get("bolum", ""))
     if "-aksam-" in str(manifest.get("bolum", "")) and not bolum_kisa.startswith("aksam"):
@@ -139,9 +169,12 @@ def plan_kur(manifest, zaman, gun_yazi, foto_yolu):
                 if any(s["replik"] == a["replik"] and (s["alt"] == a["alt"] or abs(s["konum"] - a["konum"]) < 90) for s in secilen):
                     continue
                 secilen.append(a); ifadeler.add(a["buyuk"])
+            kartlar = [dict(a, sure=5.0) for a in secilen]
+            if not k["fotolar"]:   # D92: fotoğrafsız konu → kendi başlık kartı (başka konunun fotoğrafı değil)
+                kartlar.append({"buyuk": tr_buyuk(k.get("kicker") or k.get("tur", "") or "HABER"),
+                                "alt": kisalt(k["baslik"] or "", 95), "baslik_karti": True})
             bolumler.append({"replik": [k["bas"], k["son"]], "kicker": tr_buyuk(k.get("kicker") or k.get("tur", "")),
-                             "baslik": k["baslik"], "fotolar": k["fotolar"],
-                             "kartlar": [dict(a, sure=5.0) for a in secilen]})
+                             "baslik": k["baslik"], "fotolar": k["fotolar"], "kartlar": kartlar})
         ilk = g[0]
         etiket = []
         for k in g:
