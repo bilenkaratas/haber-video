@@ -1,0 +1,35 @@
+name: Besleme köprüsü
+
+# D95 (23.12.2026): Google'ın açamadığı beslemeleri gece taramasından (00:05 TR) önce okuyup Drive'a bırakır.
+on:
+  repository_dispatch:
+    types: [besleme_hazirla]     # haber_gorsel kopruTetikle_ (23:00–24:00 TR)
+  schedule:
+    - cron: "17 19 * * *"        # 22:17 TR — yedek
+  workflow_dispatch:
+    inputs:
+      kuru:
+        description: "Yalnız dene, Drive'a gönderme"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: besleme-koprusu
+  cancel-in-progress: false
+
+jobs:
+  kopru:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests
+      - name: Beslemeleri oku ve gönder
+        env:
+          GORSEL_URL: ${{ secrets.GORSEL_URL }}
+          GORSEL_TOKEN: ${{ secrets.GORSEL_TOKEN }}
+          KURU: ${{ inputs.kuru && '--kuru' || '' }}
+        run: python beslemeler/kopru.py $KURU

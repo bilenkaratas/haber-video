@@ -1,0 +1,5 @@
+# Google sunucusunun açamadığı, GitHub'dan açılan beslemeler (D95). Adres linkler E sütunundakiyle BİREBİR aynı olmalı.
+# Buradan da 403 veren ya da bot denetimi koyan site eklenmez.
+https://www.haaretz.com/srv/haaretz-latest-headlines
+http://www.cubadebate.cu/feed/
+https://tvn24.pl/najnowsze.xml
