@@ -1,0 +1,16 @@
+name: Besleme denemesi
+
+# D94 (23.12.2026): yalnız elle çalışır; Google'ın açamadığı RSS adreslerini buradan dener, haber yazmaz.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests && python beslemeler/dene.py
